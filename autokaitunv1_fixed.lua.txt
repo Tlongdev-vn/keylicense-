@@ -1,0 +1,585 @@
+--═══════════════════════════════════════════════════════════════
+--  KAITUN GX | BLOX FRUITS | Auto Farm + Godhuman + CDK + Race V2/V3
+--  Dùng: Synapse / KRNL / Fluxus / Delta / Hydrogen
+--═══════════════════════════════════════════════════════════════
+
+repeat task.wait() until game:IsLoaded()
+game.Players.LocalPlayer:WaitForChild("DataLoaded", 30)
+
+local Players            = game:GetService("Players")
+local RunService         = game:GetService("RunService")
+local TweenService       = game:GetService("TweenService")
+local VirtualUser        = game:GetService("VirtualUser")
+local VirtualInputManager= game:GetService("VirtualInputManager")
+local ReplicatedStorage  = game:GetService("ReplicatedStorage")
+
+local LP = Players.LocalPlayer
+local function CommF(...)
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local remote = remotes and remotes:FindFirstChild("CommF_")
+    if not remote or not remote:IsA("RemoteFunction") then
+        warn("[KAITUN GX] Không tìm thấy RemoteFunction CommF_.")
+        return nil
+    end
+
+    local ok, result = pcall(function(...)
+        return remote:InvokeServer(...)
+    end, ...)
+    if not ok then
+        warn("[KAITUN GX] Remote error: " .. tostring(result))
+        return nil
+    end
+    return result
+end
+
+local Config = {
+    -- ═══ FARM ═══
+    AutoFarmLevel      = true,   -- farm level theo quest
+    AutoFarmBone       = true,   -- auto bone (Sea 3)
+    AutoFarmEctoplasm  = false,
+    AutoFarmMaterial   = true,
+    FastAttack         = true,
+    BringMob           = true,
+    AimSkillMob        = true,   -- spam skill quái
+
+    -- ═══ SWORD / GUN ═══
+    AutoGodhuman       = true,   -- farm full material + mua Godhuman
+    AutoCDK            = true,   -- Cursed Dual Katana
+    AutoSaber          = true,
+    AutoSharkmanKarate = true,
+    AutoElectricClaw   = true,
+    AutoDragonTalon    = true,
+    AutoSuperhuman     = true,
+    AutoAllGuns        = true,   -- farm từng quest mở khóa súng
+    AutoAllSwords      = true,   -- mua/farm mọi kiếm trong tầm tiền + quest
+    AutoEliteHunter    = true,   -- quest Elite Hunter (Farm Sword Yama... )
+    AutoYama           = true,
+    AutoTushita        = true,
+
+    -- ═══ FRUIT ═══
+    AutoPickFruit      = true,   -- tự lụm trái cây spawn
+    AutoStoreFruit     = true,   -- cất trái cây vào kho
+    AutoSniperFruit    = true,   -- nhặt Fruit tầm 5000 studs
+    FruitSniperList    = {"Leopard","Dragon","Kitsune","Dough","Venom","Spirit","Mammoth","T-Rex","Buddha"},
+
+    -- ═══ RACE (Tộc) ═══
+    AutoRaceV2         = true,   -- làm quest tộc lên V2
+    AutoRaceV3         = true,   -- làm quest tộc lên V3
+    SelectedRace       = "Human",-- "Human"|"Skypian"|"Shark"|"Mink"|"Cyborg"
+
+    -- ═══ MUA HOKI ═══
+    AutoBuyBusoHaki    = true,   -- Haki Vũ Trạng (Enhancement)
+    AutoBuyKenHaki     = true,   -- Haki Quan Sát (Observation)
+    AutoUpgradeHaki    = true,   -- nâng cấp haki khi đủ Beli/Fragment
+    AutoBuySoru        = true,
+    AutoBuyGeppo       = true,
+    AutoBuyMoonESS     = true,   -- Zombie Awakened etc.
+
+    -- ═══ KHÁC ═══
+    AutoRaid           = true,
+    AutoBuyFragment    = true,   -- mua fragment khi đủ
+    AutoNextSea        = true,   -- tự chuyển Sea khi đủ level
+    AntiAFK            = true,
+    AutoRejoin         = true,   -- kick thì tự vào lại
+    WalkSpeed          = 16,
+    SafeHealth         = 40,     -- HP < 40% thì nghỉ/regen
+    HopWhenDead        = true,
+}
+
+-- ═══════════════ HỆ THỐNG CHÍNH ═══════════════
+local Character, Humanoid, RootPart
+
+local function refreshChar()
+    Character = LP.Character or LP.CharacterAdded:Wait()
+    Humanoid = Character:WaitForChild("Humanoid", 10)
+    RootPart = Character:WaitForChild("HumanoidRootPart", 10)
+    if not Humanoid or not RootPart then
+        warn("[KAITUN GX] Không lấy được Humanoid / HumanoidRootPart.")
+        return false
+    end
+    return true
+end
+refreshChar()
+LP.CharacterAdded:Connect(function()
+    task.wait(1)
+    refreshChar()
+end)
+
+local function Notify(msg)
+    pcall(function()
+        game.StarterGui:SetCore("SendNotification", {
+            Title = "KAITUN GX", Text = msg, Duration = 3
+        })
+    end)
+end
+
+-- AntiAFK
+LP.Idled:Connect(function()
+    if Config.AntiAFK then
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(Vector2.new())
+    end
+end)
+
+-- Auto Rejoin khi bị kick (UI path có thể thay đổi theo phiên bản Roblox)
+if Config.AutoRejoin then
+    task.spawn(function()
+        local ok, promptGui = pcall(function()
+            return game:GetService("CoreGui"):WaitForChild("RobloxPromptGui", 10)
+        end)
+        if not ok or not promptGui then return end
+        local overlay = promptGui:FindFirstChild("promptOverlay", true)
+        if not overlay then return end
+        overlay.DescendantAdded:Connect(function(v)
+            if v:IsA("TextLabel") and string.find(string.lower(v.Text), "disconnected") then
+                task.wait(2)
+                game:GetService("TeleportService"):Teleport(game.PlaceId, LP)
+            end
+        end)
+    end)
+end
+
+-- Tween di chuyển
+local ActiveTween
+local function TweenTo(cframe, speed)
+    if not RootPart or not RootPart.Parent then return nil end
+    speed = speed or 300
+    if ActiveTween then pcall(function() ActiveTween:Cancel() end) end
+    local dist = (cframe.Position - RootPart.Position).Magnitude
+    if dist < 2 then return nil end
+    local tw = TweenService:Create(RootPart,
+        TweenInfo.new(dist / speed, Enum.EasingStyle.Linear),
+        {CFrame = cframe})
+    ActiveTween = tw
+    tw:Play()
+    return tw
+end
+
+local function TeleportNow(cframe)
+    if RootPart and RootPart.Parent then
+        RootPart.CFrame = cframe
+    end
+end
+
+-- Kiểm tra HP
+local function IsSafe()
+    return Humanoid and Humanoid.Parent
+        and Humanoid.Health > (Humanoid.MaxHealth * Config.SafeHealth / 100)
+end
+
+-- Tìm quái gần nhất
+local function GetMob(name)
+    local nearest, dist = nil, math.huge
+    local enemies = workspace:FindFirstChild("Enemies")
+    if not enemies then return nil end
+    for _, v in ipairs(enemies:GetChildren()) do
+        if v:FindFirstChild("HumanoidRootPart") and v:FindFirstChild("Humanoid")
+            and v.Humanoid.Health > 0 and v.Name == name then
+            local d = (v.HumanoidRootPart.Position - RootPart.Position).Magnitude
+            if d < dist then nearest, dist = v, d end
+        end
+    end
+    return nearest
+end
+
+-- Đánh quái
+local function AttackMob(mob)
+    if not mob or not mob.Parent then return end
+    local mobHumanoid = mob:FindFirstChildOfClass("Humanoid")
+    if not mobHumanoid or mobHumanoid.Health <= 0 then return end
+    pcall(function()
+        local module = require(ReplicatedStorage.CombatFramework)
+        local ctl = module.activeController
+        if ctl then
+            ctl.hitboxMagnitude = 100
+            ctl:attack(50)
+        end
+    end)
+end
+
+-- Kéo quái về gần
+local function BringMob(name)
+    if not Config.BringMob then return end
+    local enemies = workspace:FindFirstChild("Enemies")
+    if not enemies or not RootPart then return end
+    for _, v in ipairs(enemies:GetChildren()) do
+        local mobHumanoid = v:FindFirstChildOfClass("Humanoid")
+        if mobHumanoid and mobHumanoid.Health > 0
+            and v:FindFirstChild("HumanoidRootPart") and v.Name == name
+            and (v.HumanoidRootPart.Position - RootPart.Position).Magnitude < 500 then
+            v.HumanoidRootPart.CFrame = RootPart.CFrame * CFrame.new(0, 5, 0)
+            v.HumanoidRootPart.Anchored = false
+        end
+    end
+end
+
+-- ═══════════════ AUTO FARM LEVEL ═══════════════
+task.spawn(function()
+    while task.wait(0.1) do
+        if Config.AutoFarmLevel and IsSafe() then
+            pcall(function()
+                local level = LP.Data.Level.Value
+                -- Tìm quest theo level tự động
+                local questTarget = nil
+                for _, q in ipairs(_G.KAITUN_QUESTS or {}) do
+                    if level >= q.Level then questTarget = q end
+                end
+                -- Lấy quest từ game
+                if not questTarget then
+                    -- Cần khai báo _G.KAITUN_QUESTS đúng cấu trúc trước khi tự nhận quest.
+                    -- Không gọi StartQuest rỗng vì lệnh này không hợp lệ.
+                else
+                    -- Tele tới NPC quest
+                    local npcFolder = workspace:FindFirstChild("NPCs")
+                    local npc = npcFolder and npcFolder:FindFirstChild(questTarget.Npc)
+                    if npc then
+                        TweenTo(npc.HumanoidRootPart.CFrame)
+                        task.wait(0.5)
+                        CommF("StartQuest", questTarget.QuestNum)
+                    end
+                end
+                -- Farm
+                local mobs = {
+                    "Bandit","Monkey","Gorilla","Pirate","Brute","Desert Bandit",
+                    "Snow Bandit","Snowman","Chief Petty Officer","Sky Bandit",
+                    "God's Guard","Galley Pirate","Galley Captain",
+                    "Zombie","Vampire","Military Soldier","Military Spy",
+                    "Swan Pirate","Factory Staff","Master of Aura","Reborn Skeleton",
+                    "Living Zombie","Demonic Soul","Posessed Mummy","Pirate Millionaire",
+                    "Dragon Crew Warrior","Dragon Crew Archer","Female Islander",
+                    "Elite Hunter","Peanut Scout","Peanut President","Ice Bandit",
+                    "Snow Pirate","Arctic Warrior","Deer Hunter"
+                }
+                for _, name in ipairs(mobs) do
+                    local mob = GetMob(name)
+                    if mob then
+                        local hrp = mob.HumanoidRootPart
+                        TeleportNow(hrp.CFrame * CFrame.new(0, 20, 0))
+                        BringMob(name)
+                        repeat
+                            task.wait(0.1)
+                            if Config.FastAttack then AttackMob(mob) end
+                            TeleportNow(hrp.CFrame * CFrame.new(0, 20, 0))
+                        until not mob.Parent or mob.Humanoid.Health <= 0 or not Config.AutoFarmLevel
+                        break
+                    end
+                end
+            end)
+        end
+    end
+end)
+
+-- ═══════════════ AUTO GODHUMAN ═══════════════
+task.spawn(function()
+    while task.wait(1) do
+        if Config.AutoGodhuman then
+            pcall(function()
+                -- Godhuman cần: 5000 frag + Fish Tail, Magma Ore, Mystic Droplet, Dragon Scale
+                local mats = {
+                    "Fish Tail", "Magma Ore", "Mystic Droplet", "Dragon Scale"
+                }
+                local have = LP.Data:GetAttribute("FishTail") or 0
+                -- Farm từng material
+                for _, mat in ipairs(mats) do
+                    -- tới đảo có quái drop material tương ứng
+                    -- Sea 2: Fish Tail (Fishman area), Magma Ore (Magma area)
+                    -- Sea 3: Mystic Droplet, Dragon Scale
+                    local matMob = {
+                        ["Fish Tail"]      = "Fishman Warrior",
+                        ["Magma Ore"]      = "Magma Ninja",
+                        ["Mystic Droplet"] = "Water Warrior",
+                        ["Dragon Scale"]   = "Dragon Crew Warrior"
+                    }
+                    local mob = GetMob(matMob[mat])
+                    if mob then
+                        TeleportNow(mob.HumanoidRootPart.CFrame * CFrame.new(0, 20, 0))
+                        repeat task.wait(0.2)
+                            AttackMob(mob)
+                        until not mob.Parent or mob.Humanoid.Health <= 0
+                        -- check material đủ
+                        local count = CommF("getInventory") or {}
+                        for _, item in ipairs(count) do
+                            if item.Name == mat and item.Count >= 10 then
+                                Notify("✅ Đủ " .. mat)
+                                break
+                            end
+                        end
+                    end
+                end
+                -- Khi đủ tất cả → mua Godhuman
+                CommF("BuyGodhuman")
+                Notify("🌊 Auto Godhuman đang chạy...")
+            end)
+        end
+    end
+end)
+
+-- ═══════════════ AUTO CDK (Cursed Dual Katana) ═══════════════
+task.spawn(function()
+    while task.wait(2) do
+        if Config.AutoCDK then
+            pcall(function()
+                -- CDK cần: Yama + Tushita + Ghost Quest
+                -- B1: Farm Yama
+                if Config.AutoYama then
+                    -- Elite Hunter quest
+                    CommF("EliteHunter", "StartQuest")
+                    local elite = GetMob("Elite Hunter")
+                    if elite then
+                        TeleportNow(elite.HumanoidRootPart.CFrame * CFrame.new(0, 20, 0))
+                        repeat task.wait(0.2) AttackMob(elite)
+                        until not elite.Parent or elite.Humanoid.Health <= 0
+                        CommF("EliteHunter", "Claim")
+                    end
+                end
+                -- B2: Farm Tushita
+                if Config.AutoTushita then
+                    CommF("TushitaQuest", "Start")
+                    local ghost = GetMob("Ghost enemy")
+                    if ghost then
+                        TeleportNow(ghost.HumanoidRootPart.CFrame * CFrame.new(0, 20, 0))
+                        repeat task.wait(0.2) AttackMob(ghost)
+                        until not ghost.Parent or ghost.Humanoid.Health <= 0
+                    end
+                end
+                -- B3: Forge CDK
+                CommF("ForgeCDK")
+                Notify("⚔️ Auto CDK đang chạy...")
+            end)
+        end
+    end
+end)
+
+-- ═══════════════ AUTO MUA SÚNG / KIẾM ═══════════════
+task.spawn(function()
+    while task.wait(5) do
+        pcall(function()
+            if Config.AutoAllGuns then
+                -- Mua các súng khi đủ tiền: Musket, Slingshot, Cannon, Refined Musket...
+                for _, gun in ipairs({"Musket","Slingshot","Cannon","Refined Musket","Refined Slingshot"}) do
+                    CommF("BuyGun", gun)
+                end
+            end
+            if Config.AutoAllSwords then
+                for _, sw in ipairs({"Katana","Iron Mace","Dual Katana","Bisento","Pole (2nd Form)",
+                    "Tri-Blade","Saber","Dragon Saber","Dark Blade","Cutlass","Saw",
+                    "Shark Blade","Pipe","Soul Cane","Wando","Shisui","Enma","Twin Hook"}) do
+                    CommF("BuySword", sw)
+                end
+            end
+        end)
+    end
+end)
+
+-- ═══════════════ AUTO FRUIT ═══════════════
+task.spawn(function()
+    while task.wait(1) do
+        pcall(function()
+            -- Tự lụm trái cây spawn
+            if Config.AutoPickFruit then
+                for _, v in ipairs(workspace:GetChildren()) do
+                    if v:IsA("Tool") and v:FindFirstChild("Handle")
+                        and v:FindFirstChild("Fruit") then
+                        local handle = v.Handle
+                        if (handle.Position - RootPart.Position).Magnitude < 3000 then
+                            TweenTo(handle.CFrame)
+                            firetouchinterest(RootPart, handle, 0)
+                            firetouchinterest(RootPart, handle, 1)
+                            Notify("🍑 Đã nhặt " .. v.Name)
+                            -- Auto cất vào kho
+                            if Config.AutoStoreFruit then
+                                CommF("StoreFruit", v.Name)
+                            end
+                        end
+                    end
+                end
+            end
+            -- Fruit Sniper (đi xa tìm fruit xịn)
+            if Config.AutoSniperFruit then
+                for _, v in ipairs(workspace:GetChildren()) do
+                    if v:IsA("Tool") and v:FindFirstChild("Handle") then
+                        for _, fname in ipairs(Config.FruitSniperList) do
+                            if string.find(v.Name, fname) then
+                                local handle = v.Handle
+                                if (handle.Position - RootPart.Position).Magnitude < 5000 then
+                                    TweenTo(handle.CFrame)
+                                    firetouchinterest(RootPart, handle, 0)
+                                    firetouchinterest(RootPart, handle, 1)
+                                    Notify("🎯 Đã snipe: " .. fname)
+                                    CommF("StoreFruit", v.Name)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+    end
+end)
+
+-- ═══════════════ AUTO RACE V2 / V3 (TỘC) ═══════════════
+task.spawn(function()
+    while task.wait(3) do
+        pcall(function()
+            if Config.AutoRaceV2 then
+                -- Quest tộc V2: Alchemist + Stone (level 1400+)
+                if LP.Data.Level.Value >= 1400 then
+                    local npcFolder = workspace:FindFirstChild("NPCs")
+                    local npc = npcFolder and npcFolder:FindFirstChild("Alchemist")
+                    if npc then
+                        TweenTo(npc.HumanoidRootPart.CFrame)
+                        CommF("AlchemistQuest")
+                        CommF("StartQuest", 1)
+                    end
+                    -- Farm 3 material cần
+                    local mats = {"Crystal","Ancestral Bone","Ancient Flower"}
+                    for _, mat in ipairs(mats) do
+                        local mob = GetMob("Stone Guardian")
+                        if mob then
+                            TeleportNow(mob.HumanoidRootPart.CFrame * CFrame.new(0, 20, 0))
+                            repeat task.wait(0.2) AttackMob(mob)
+                            until not mob.Parent or mob.Humanoid.Health <= 0
+                        end
+                    end
+                    CommF("AlchemistUpgrade", 2)
+                    Notify("🧬 Tộc đã lên V2!")
+                end
+            end
+            if Config.AutoRaceV3 then
+                -- Quest tộc V3: Elephant/ Defeat npcs & boss
+                if LP.Data.Level.Value >= 2000 then
+                    local npcFolder = workspace:FindFirstChild("NPCs")
+                    local npc = npcFolder and npcFolder:FindFirstChild("Mr. Hummingbird")
+                    if npc then
+                        TweenTo(npc.HumanoidRootPart.CFrame)
+                        CommF("HummingbirdQuest")
+                        -- Farm Boss
+                        local boss = GetMob("Awakened Ice Admiral")
+                        if boss then
+                            TeleportNow(boss.HumanoidRootPart.CFrame * CFrame.new(0, 25, 0))
+                            repeat task.wait(0.2) AttackMob(boss)
+                            until not boss.Parent or boss.Humanoid.Health <= 0
+                        end
+                        CommF("HummingbirdClaim")
+                        Notify("🧬 Tộc đã lên V3!")
+                    end
+                end
+            end
+        end)
+    end
+end)
+
+-- ═══════════════ AUTO MUA HAKI ═══════════════
+task.spawn(function()
+    while task.wait(5) do
+        pcall(function()
+            -- Haki Vũ Trạng (Buso/Enhancement)
+            if Config.AutoBuyBusoHaki then
+                CommF("BuyHaki", "Buso")
+            end
+            -- Haki Quan Sát (Observation)
+            if Config.AutoBuyKenHaki then
+                CommF("BuyHaki", "Ken")
+            end
+            -- Nâng cấp haki khi đủ
+            if Config.AutoUpgradeHaki then
+                CommF("UpgradeHaki", "Buso")
+                CommF("UpgradeHaki", "Ken")
+            end
+            -- Soru / Geppo (di chuyển)
+            if Config.AutoBuySoru then CommF("BuySoru") end
+            if Config.AutoBuyGeppo then CommF("BuyGeppo") end
+            -- Auto next sea
+            if Config.AutoNextSea then
+                local level = LP.Data.Level.Value
+                if level >= 700 and LP.Data.LastSea.Value == 1 then
+                    CommF("TravelSea", 2)
+                elseif level >= 1500 and LP.Data.LastSea.Value == 2 then
+                    CommF("TravelSea", 3)
+                end
+            end
+            if Config.AutoRaid then
+                CommF("RaidsNpc", "Select", "Flame")
+                CommF("RaidsNpc", "Start")
+            end
+        end)
+    end
+end)
+
+-- ═══════════════ UI ═══════════════
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "KAITUN_GX_UI"
+ScreenGui.ResetOnSpawn = false
+pcall(function() ScreenGui.Parent = game.CoreGui end)
+
+local Frame = Instance.new("Frame")
+Frame.Size = UDim2.new(0, 250, 0, 330)
+Frame.ClipsDescendants = true
+Frame.Position = UDim2.new(0.02, 0, 0.2, 0)
+Frame.BackgroundColor3 = Color3.fromRGB(15, 15, 25)
+Frame.BackgroundTransparency = 0.2
+Frame.Active = true
+Frame.Draggable = true
+Frame.Parent = ScreenGui
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 32)
+Title.BackgroundTransparency = 1
+Title.Text = "⚡ KAITUN GX ⚡"
+Title.TextColor3 = Color3.fromRGB(255, 220, 60)
+Title.TextSize = 16
+Title.Font = Enum.Font.GothamBold
+Title.Parent = Frame
+
+local Scroll = Instance.new("ScrollingFrame")
+Scroll.Name = "Options"
+Scroll.Position = UDim2.new(0, 4, 0, 36)
+Scroll.Size = UDim2.new(1, -8, 1, -42)
+Scroll.BackgroundTransparency = 1
+Scroll.BorderSizePixel = 0
+Scroll.ScrollBarThickness = 4
+Scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+Scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Scroll.Parent = Frame
+
+local Layout = Instance.new("UIListLayout")
+Layout.Padding = UDim.new(0, 3)
+Layout.Parent = Scroll
+
+local function Toggle(label, key)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, -8, 0, 26)
+    b.BackgroundColor3 = Color3.fromRGB(35, 35, 55)
+    b.TextColor3 = Color3.fromRGB(230, 230, 230)
+    b.Text = "  [❌] " .. label
+    b.TextXAlignment = Enum.TextXAlignment.Left
+    b.Font = Enum.Font.Gotham
+    b.TextSize = 12
+    b.Parent = Scroll
+    b.MouseButton1Click:Connect(function()
+        Config[key] = not Config[key]
+        b.Text = (Config[key] and "  [✅] " or "  [❌] ") .. label
+        b.BackgroundColor3 = Config[key] and Color3.fromRGB(30, 100, 40) or Color3.fromRGB(35, 35, 55)
+    end)
+end
+
+Toggle("Auto Farm Level",   "AutoFarmLevel")
+Toggle("Auto Godhuman",     "AutoGodhuman")
+Toggle("Auto CDK",          "AutoCDK")
+Toggle("Auto All Guns",     "AutoAllGuns")
+Toggle("Auto All Swords",   "AutoAllSwords")
+Toggle("Auto Pick Fruit",   "AutoPickFruit")
+Toggle("Auto Sniper Fruit", "AutoSniperFruit")
+Toggle("Auto Store Fruit",  "AutoStoreFruit")
+Toggle("Auto Race V2",      "AutoRaceV2")
+Toggle("Auto Race V3",      "AutoRaceV3")
+Toggle("Auto Buy Haki",     "AutoBuyBusoHaki")
+Toggle("Auto Raid",         "AutoRaid")
+Toggle("AntiAFK",           "AntiAFK")
+
+if not _G.KAITUN_QUESTS then
+    warn("[KAITUN GX] Chưa có dữ liệu _G.KAITUN_QUESTS: Auto Farm Level không biết NPC/quest theo level.")
+end
+Notify("🚀 KAITUN GX loaded! Một số auto cần remote/quest đúng phiên bản game.")
+
+--════════════════════════════════════════
